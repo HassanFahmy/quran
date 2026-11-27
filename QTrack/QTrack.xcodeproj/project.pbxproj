@@ -12,6 +12,8 @@
 		AA000003 /* TrackingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000013 /* TrackingStore.swift */; };
 		AA000004 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000014 /* CalendarView.swift */; };
 		AA000005 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000015 /* SettingsView.swift */; };
+		AA000006 /* SurahData.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000016 /* SurahData.swift */; };
+		AA000007 /* RubData.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000017 /* RubData.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -21,6 +23,8 @@
 		AA000013 /* TrackingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingStore.swift; sourceTree = "<group>"; };
 		AA000014 /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
 		AA000015 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		AA000016 /* SurahData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurahData.swift; sourceTree = "<group>"; };
+		AA000017 /* RubData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RubData.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -50,6 +54,8 @@
 				AA000013 /* TrackingStore.swift */,
 				AA000014 /* CalendarView.swift */,
 				AA000015 /* SettingsView.swift */,
+				AA000016 /* SurahData.swift */,
+				AA000017 /* RubData.swift */,
 			);
 			path = QTrack;
 			sourceTree = "<group>";
@@ -119,6 +125,8 @@
 				AA000003 /* TrackingStore.swift in Sources */,
 				AA000004 /* CalendarView.swift in Sources */,
 				AA000005 /* SettingsView.swift in Sources */,
+				AA000006 /* SurahData.swift in Sources */,
+				AA000007 /* RubData.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
