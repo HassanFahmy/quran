@@ -13,18 +13,21 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.NumberPicker;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.Date;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
 /** Android port of QTrack (SwiftUI): Today / Calendar / Settings tabs over TrackingStore. */
@@ -41,6 +44,7 @@ public class MainActivity extends Activity {
     private final TextView[] tabs = new TextView[3];
     private int currentTab = 0;
     private int hYear, hMonth;
+    private boolean suppressRender;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -101,7 +105,7 @@ public class MainActivity extends Activity {
     }
 
     private void render() {
-        if (content == null) return;
+        if (content == null || suppressRender) return;
         for (int i = 0; i < 3; i++) {
             tabs[i].setTextColor(i == currentTab ? BLUE : SECONDARY);
             tabs[i].setTypeface(i == currentTab ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
@@ -121,26 +125,84 @@ public class MainActivity extends Activity {
     // ---------- Today ----------
 
     private View buildToday() {
-        LinearLayout col = column("QTrack");
+        LinearLayout col = column("Quran Tracking");
         Set<String> done = store.completions(new Date());
-        section(col, "Tilawa (Reading)", "1 hizb per day, cycling through the entire Quran",
-                trackerRow("Read Hizb " + store.tilawaHizb + " of 60", tilawaJuzInfo(), done.contains(TrackingStore.TILAWA), BLUE, store::completeTilawa, store::undoTilawa));
-        section(col, "Hifz (Memorization)", "1 page per day",
-                trackerRow("Memorize Page " + store.hifzPage + " of 604", "Juz " + (((store.hifzPage - 1) / 20) + 1), done.contains(TrackingStore.HIFZ), GREEN, store::completeHifz, store::undoHifz));
-        View murajaa = store.totalHizbMemorized > 0
-                ? trackerRow("Review Hizb " + store.murajaaHizb + " of " + store.totalHizbMemorized, "Looping over memorized portion", done.contains(TrackingStore.MURAJAA), ORANGE, store::completeMurajaa, store::undoMurajaa)
-                : textRow("Start memorizing to unlock review tracking", SECONDARY);
-        section(col, "Muraja'a (Review)", "1 hizb per day, cycling over what you've memorized", murajaa);
+        TrackingStore.Unit tu = store.tilawaIncrement.unit, hu = store.hifzIncrement.unit, mu = store.murajaaIncrement.unit;
+        section(col, "Tilawa (Reading)", null,
+                trackerRow("Read " + TrackingStore.positionLabel(store.tilawaValue, tu), store.tilawaIncrement.label(),
+                        done.contains(TrackingStore.TILAWA), BLUE, store::completeTilawa, store::undoTilawa));
+        section(col, "Hifz (Memorization)", null,
+                trackerRow("Memorize " + TrackingStore.positionLabel(store.hifzValue, hu), store.hifzIncrement.label(),
+                        done.contains(TrackingStore.HIFZ), GREEN, store::completeHifz, store::undoHifz));
+        section(col, "Muraja'a (Review)", null,
+                trackerRow("Review " + TrackingStore.positionLabel(store.murajaaValue, mu), store.murajaaIncrement.label() + " · cycling over memorized portion",
+                        done.contains(TrackingStore.MURAJAA), ORANGE, store::completeMurajaa, store::undoMurajaa));
+        section(col, "Salat (Prayer)", "Your current recitation position — not logged to calendar", salatRows());
         section(col, "Progress", null,
-                progressRow("Tilawa cycle", store.tilawaHizb - 1, TrackingStore.TOTAL_HIZBS),
-                progressRow("Pages memorized", store.hifzPage - 1, TrackingStore.TOTAL_PAGES));
+                progressRow("Tilawa cycle", store.tilawaValue - 1, tu.total),
+                progressRow("Hifz progress", store.hifzValue - 1, hu.total));
         return scroll(col);
     }
 
-    private String tilawaJuzInfo() {
-        int juz = ((store.tilawaHizb - 1) / 2) + 1;
-        String half = (store.tilawaHizb - 1) % 2 == 0 ? "1st" : "2nd";
-        return "Juz " + juz + ", " + half + " half";
+    /** Surah/verse header plus two wheel pickers (surah, verse), like the SwiftUI wheel pickers. */
+    private View[] salatRows() {
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(16), dp(12), dp(16), dp(12));
+        TextView english = text("", 17, TEXT, true);
+        TextView arabic = text("", 17, SECONDARY, true);
+        arabic.setPadding(dp(8), 0, dp(8), 0);
+        TextView verse = text("", 17, SECONDARY, false);
+        header.addView(english, new LinearLayout.LayoutParams(WRAP, WRAP));
+        header.addView(arabic, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        header.addView(verse, new LinearLayout.LayoutParams(WRAP, WRAP));
+        Runnable refreshHeader = () -> {
+            english.setText(QuranData.SURAH_ENGLISH[store.salatSurah - 1]);
+            arabic.setText(QuranData.SURAH_ARABIC[store.salatSurah - 1]);
+            verse.setText("Verse " + store.salatVerse);
+        };
+        refreshHeader.run();
+
+        String[] names = new String[TrackingStore.TOTAL_SURAHS];
+        for (int i = 0; i < names.length; i++) names[i] = (i + 1) + ". " + QuranData.SURAH_ENGLISH[i];
+        NumberPicker surahPicker = wheel(1, TrackingStore.TOTAL_SURAHS, store.salatSurah);
+        surahPicker.setDisplayedValues(names);
+        NumberPicker versePicker = wheel(1, QuranData.SURAH_VERSES[store.salatSurah - 1], store.salatVerse);
+
+        // The pickers update themselves and the header in place; a full re-render would cut a fling short.
+        surahPicker.setOnValueChangedListener((p, oldVal, newVal) -> {
+            commitSalat(newVal, 1);
+            versePicker.setMaxValue(QuranData.SURAH_VERSES[newVal - 1]);
+            versePicker.setValue(1);
+            versePicker.setWrapSelectorWheel(false);
+            refreshHeader.run();
+        });
+        versePicker.setOnValueChangedListener((p, oldVal, newVal) -> {
+            commitSalat(store.salatSurah, newVal);
+            refreshHeader.run();
+        });
+
+        LinearLayout wheels = new LinearLayout(this);
+        wheels.setGravity(Gravity.CENTER_VERTICAL);
+        wheels.setPadding(dp(8), 0, dp(8), 0);
+        wheels.addView(surahPicker, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        wheels.addView(versePicker, new LinearLayout.LayoutParams(dp(110), WRAP));
+        return new View[]{header, wheels};
+    }
+
+    private NumberPicker wheel(int min, int max, int value) {
+        NumberPicker p = new NumberPicker(this);
+        p.setMinValue(min);
+        p.setMaxValue(max);
+        p.setValue(value);
+        p.setWrapSelectorWheel(false);
+        p.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        return p;
+    }
+
+    private void commitSalat(int surah, int verse) {
+        suppressRender = true;
+        try { store.setSalatPosition(surah, verse); } finally { suppressRender = false; }
     }
 
     private View trackerRow(String title, String subtitle, boolean done, int tint, Runnable action, Runnable undo) {
@@ -341,20 +403,71 @@ public class MainActivity extends Activity {
 
     private View buildSettings() {
         LinearLayout col = column("Settings");
-        section(col, "Tilawa (Reading)", null,
-                textRow("Current: Hizb " + store.tilawaHizb + " of 60", TEXT),
-                inputRow("Hizb (1-60)", store::setTilawaHizb));
-        section(col, "Hifz (Memorization)", "This also updates the muraja'a range (" + store.totalHizbMemorized + " hizb memorized)",
-                textRow("Current: Page " + store.hifzPage + " of 604", TEXT),
-                inputRow("Page (1-604)", store::setHifzPage));
-        if (store.totalHizbMemorized > 0) {
-            section(col, "Muraja'a (Review)", null,
-                    textRow("Current: Hizb " + store.murajaaHizb + " of " + store.totalHizbMemorized, TEXT),
-                    inputRow("Hizb (1-" + store.totalHizbMemorized + ")", store::setMurajaaHizb));
-        } else {
-            section(col, "Muraja'a (Review)", null, textRow("No memorized portion yet", SECONDARY));
-        }
+
+        TrackingStore.Increment ti = store.tilawaIncrement;
+        section(col, "Tilawa (Reading)", "Increment per session",
+                textRow("Current: " + TrackingStore.positionLabel(store.tilawaValue, ti.unit) + " of " + ti.unit.total, TEXT),
+                inputRow(ti.unit.displayName + " (1–" + ti.unit.total + ")", store::setTilawaValue),
+                unitRow(ti.unit, u -> store.setTilawaIncrement(store.tilawaIncrement.withUnit(u))),
+                amountRow(ti.amount, a -> store.setTilawaIncrement(store.tilawaIncrement.withAmount(a))));
+
+        TrackingStore.Increment hi = store.hifzIncrement;
+        section(col, "Hifz (Memorization)",
+                "Increment per session · " + store.murajaaMax() + " " + store.murajaaIncrement.unit.displayName + " memorized",
+                textRow("Current: " + TrackingStore.positionLabel(store.hifzValue, hi.unit) + " of " + hi.unit.total, TEXT),
+                inputRow(hi.unit.displayName + " (1–" + hi.unit.total + ")", store::setHifzValue),
+                unitRow(hi.unit, u -> store.setHifzIncrement(store.hifzIncrement.withUnit(u))),
+                amountRow(hi.amount, a -> store.setHifzIncrement(store.hifzIncrement.withAmount(a))));
+
+        TrackingStore.Increment mi = store.murajaaIncrement;
+        int mMax = store.murajaaMax();
+        section(col, "Muraja'a (Review)", "Cycles through memorized portion",
+                textRow("Current: " + TrackingStore.positionLabel(store.murajaaValue, mi.unit) + " of " + mMax, TEXT),
+                inputRow(mi.unit.displayName + " (1–" + mMax + ")", store::setMurajaaValue),
+                unitRow(mi.unit, u -> store.setMurajaaIncrement(store.murajaaIncrement.withUnit(u))),
+                amountRow(mi.amount, a -> store.setMurajaaIncrement(store.murajaaIncrement.withAmount(a))));
         return scroll(col);
+    }
+
+    /** Segmented control for the increment unit (Juz / Hizb / Rubʻ / Page / Ayah). */
+    private View unitRow(TrackingStore.Unit selected, Consumer<TrackingStore.Unit> onPick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(dp(16), dp(10), dp(16), dp(10));
+        LinearLayout seg = new LinearLayout(this);
+        seg.setBackground(rounded(BG, 8));
+        seg.setPadding(dp(2), dp(2), dp(2), dp(2));
+        for (TrackingStore.Unit u : TrackingStore.Unit.values()) {
+            boolean on = u == selected;
+            TextView t = text(u.displayName, 14, on ? Color.WHITE : BLUE, on);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, dp(7), 0, dp(7));
+            if (on) t.setBackground(rounded(BLUE, 7));
+            else t.setOnClickListener(v -> onPick.accept(u));
+            seg.addView(t, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        }
+        row.addView(seg, new LinearLayout.LayoutParams(MATCH, WRAP));
+        return row;
+    }
+
+    /** "Amount: N" with − / + buttons, range 1–30 (the SwiftUI Stepper). */
+    private View amountRow(int amount, IntConsumer onChange) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(8), dp(12), dp(8));
+        row.addView(text("Amount: " + amount, 17, TEXT, false), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        row.addView(stepButton("−", amount > 1, () -> onChange.accept(amount - 1)), new LinearLayout.LayoutParams(dp(48), dp(34)));
+        View gap = new View(this);
+        row.addView(gap, new LinearLayout.LayoutParams(dp(1), dp(20)));
+        row.addView(stepButton("+", amount < 30, () -> onChange.accept(amount + 1)), new LinearLayout.LayoutParams(dp(48), dp(34)));
+        return row;
+    }
+
+    private TextView stepButton(String label, boolean enabled, Runnable action) {
+        TextView t = text(label, 20, enabled ? TEXT : GRAY, false);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(rounded(BG, 8));
+        if (enabled) t.setOnClickListener(v -> action.run());
+        return t;
     }
 
     private View inputRow(String hint, IntConsumer setter) {
